@@ -109,8 +109,13 @@
   <div id="question-modal" class="modal hidden">
     <div class="modal-card">
       <div id="q-mob-warn" class="q-warn hidden">🧟 They heard that! Quick!</div>
+      <div class="q-target">
+        <canvas id="q-swatch" width="34" height="34"></canvas>
+        <span>Break this <b id="q-block-name">block</b>?</span>
+      </div>
       <div id="q-text" class="q-text">3 + 4 = ?</div>
       <div id="q-answers" class="q-answers"></div>
+      <button id="q-cancel" class="q-cancel">❌ No — keep this block!</button>
       <div id="q-streak" class="q-streak"></div>
     </div>
   </div>
@@ -121,6 +126,7 @@
       <div class="q-text">🐺 The wolf wants a maths treat!</div>
       <div id="tame-q" class="q-text small"></div>
       <div id="tame-answers" class="q-answers"></div>
+      <button id="tame-cancel" class="q-cancel">🐾 Not now</button>
     </div>
   </div>
 

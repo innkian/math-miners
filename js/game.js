@@ -42,6 +42,13 @@ const Game = (() => {
   let particles = [];
   let furnSel = null;         // armed catalogue item, placed on next tap
   let cars = [], driving = null;
+  let placedSet = new Set();  // tile indexes the player placed — pick up free
+
+  const TILE_NAMES = {
+    [T.GRASS]: 'Grass', [T.DIRT]: 'Dirt', [T.STONE]: 'Stone', [T.WOOD]: 'Wood',
+    [T.LEAF]: 'Leaves', [T.SAND]: 'Sand', [T.GOLD]: 'Golden Block',
+    [T.PLANK]: 'Planks', [T.BERRY]: 'Berry Leaves', [T.CRYSTAL]: 'Crystal',
+  };
   let toastTimer = null;
   const keys = {};
 
@@ -149,6 +156,7 @@ const Game = (() => {
     noise = null; streak = 0; guardStreak = 0; tameCd = 0;
     particles = [];
     furnSel = null; cars = []; driving = null;
+    placedSet = new Set();
     $('build-modal').classList.add('hidden');
     Mobs.clear();
     MathGen.resetSession();
@@ -289,6 +297,13 @@ const Game = (() => {
     pendingMine = { tx, ty };
     currentQ = MathGen.next(Profiles.current.age);
     frozen = true;
+    // show exactly which block this is about
+    const tile = World.get(wd, tx, ty);
+    $('q-block-name').textContent = TILE_NAMES[tile] || 'block';
+    const qc = $('q-swatch').getContext('2d');
+    qc.clearRect(0, 0, TILE, TILE);
+    World.drawTile(qc, tile, 0, 0, tx, ty, performance.now());
+    $('q-cancel').style.visibility = 'visible';
     $('q-text').textContent = currentQ.text;
     $('q-streak').textContent = streak >= 2 ? `🔥 ${streak} in a row!` : (currentQ.retry ? '💪 You can get this one!' : '');
     const danger = survival && Mobs.list.some(m =>
@@ -309,6 +324,7 @@ const Game = (() => {
 
   function answer(val, btn) {
     if (!currentQ) return;
+    $('q-cancel').style.visibility = 'hidden'; // answered — too late to change your mind
     const ok = val === currentQ.answer;
     MathGen.record(currentQ, ok);
     document.querySelectorAll('#q-answers .q-ans').forEach(b => {
@@ -406,6 +422,7 @@ const Game = (() => {
     if (!World.isMineable(tile)) return;
     World.set(wd, tx, ty, T.AIR);
     if (MP.state.active) MP.sendEdit(tx + ty * wd.w, T.AIR);
+    placedSet.delete(tx + ty * wd.w);
     blocksMined++;
     Sfx.breakBlock();
     puff(tx * TILE + TILE / 2, ty * TILE + TILE / 2, '#a98', 10);
@@ -442,7 +459,9 @@ const Game = (() => {
     if (hits(player) || Mobs.list.some(hits)) return;
     World.set(wd, tx, ty, sel);
     if (MP.state.active) MP.sendEdit(tx + ty * wd.w, sel);
+    placedSet.add(tx + ty * wd.w);
     if (survival) { inventory[sel]--; renderHotbar(); }
+    puff(tx * TILE + TILE / 2, ty * TILE + TILE / 2, '#cfc', 5);
     Sfx.place();
   }
 
@@ -462,12 +481,70 @@ const Game = (() => {
 
     if (Math.hypot(wx - pcx, wy - pcy) > REACH) return;
     const tile = World.get(wd, tx, ty);
-    if (World.isFurniture(tile)) interactFurniture(tx, ty, tile);
-    else if (World.isMineable(tile)) askMine(tx, ty);
-    else if (tile === T.AIR || tile === T.WATER) {
-      if (furnSel) placeFurniture(tx, ty);
-      else placeBlock(tx, ty);
+
+    if (World.isFurniture(tile)) { interactFurniture(tx, ty, tile); return; }
+
+    // a block you placed yourself picks straight back up — no question
+    if (World.isMineable(tile) && placedSet.has(tx + ty * wd.w)) { pickUpPlaced(tx, ty, tile); return; }
+
+    // furniture armed: place it on the nearest open spot (a tap that lands
+    // inside the ground snaps up to the space on top of it)
+    if (furnSel) {
+      const spot = findOpenSpot(wx, wy, tx, ty, tile);
+      if (spot) placeFurniture(spot.tx, spot.ty);
+      else if (World.isMineable(tile)) askMine(tx, ty);
+      return;
     }
+
+    if (World.isMineable(tile)) { askMine(tx, ty); return; }
+
+    if (tile === T.AIR || tile === T.WATER) {
+      // forgiving aim: a tap that just misses a block still means that block
+      const near = edgeNeighbours(wx, wy, tx, ty).find(n => {
+        const t = World.get(wd, n.tx, n.ty);
+        return World.isMineable(t) || World.isFurniture(t);
+      });
+      if (near) {
+        const t = World.get(wd, near.tx, near.ty);
+        if (World.isFurniture(t)) interactFurniture(near.tx, near.ty, t);
+        else if (placedSet.has(near.tx + near.ty * wd.w)) pickUpPlaced(near.tx, near.ty, t);
+        else askMine(near.tx, near.ty);
+        return;
+      }
+      placeBlock(tx, ty);
+    }
+  }
+
+  // neighbouring tiles whose edge the tap point is within SNAP px of,
+  // nearest first — a fat-fingered tap usually means the closest block
+  const SNAP = 10;
+  function edgeNeighbours(wx, wy, tx, ty) {
+    const fx = wx - tx * TILE, fy = wy - ty * TILE;
+    const out = [];
+    if (fx < SNAP) out.push({ tx: tx - 1, ty, d: fx });
+    if (fx > TILE - SNAP) out.push({ tx: tx + 1, ty, d: TILE - fx });
+    if (fy < SNAP) out.push({ tx, ty: ty - 1, d: fy });
+    if (fy > TILE - SNAP) out.push({ tx, ty: ty + 1, d: TILE - fy });
+    return out.sort((a, b) => a.d - b.d);
+  }
+
+  function findOpenSpot(wx, wy, tx, ty, tile) {
+    const open = t => t === T.AIR || t === T.WATER;
+    if (open(tile)) return { tx, ty };
+    const near = edgeNeighbours(wx, wy, tx, ty).find(n => open(World.get(wd, n.tx, n.ty)));
+    if (near) return near;
+    // tapped the ground itself: put the item on top of it
+    if (World.isSolid(tile) && open(World.get(wd, tx, ty - 1))) return { tx, ty: ty - 1 };
+    return null;
+  }
+
+  function pickUpPlaced(tx, ty, tile) {
+    setTile(tx, ty, T.AIR);
+    placedSet.delete(tx + ty * wd.w);
+    if (survival) { inventory[tile] = (inventory[tile] || 0) + 1; renderHotbar(); }
+    puff(tx * TILE + TILE / 2, ty * TILE + TILE / 2, '#8f8', 6);
+    Sfx.breakBlock();
+    toast('👍 Picked it back up!');
   }
 
   // ---- furniture place / interact ----
@@ -1027,6 +1104,15 @@ const Game = (() => {
       ctx.fillText(pet.petName, pet.x - cam.x + 4, pet.y - cam.y - 8);
     }
 
+    // the block a question is asking about pulses so you can double-check
+    if (frozen && pendingMine) {
+      const bx = pendingMine.tx * TILE - cam.x, by = pendingMine.ty * TILE - cam.y;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = `rgba(255,255,120,${0.55 + 0.4 * Math.sin(now / 130)})`;
+      ctx.strokeRect(bx - 2, by - 2, TILE + 4, TILE + 4);
+      ctx.lineWidth = 1;
+    }
+
     // cars (behind the player)
     for (const car of cars) drawCar(car, now);
 
@@ -1184,6 +1270,10 @@ const Game = (() => {
 
     // build menu
     $('btn-build-close').onclick = () => { paused = false; $('build-modal').classList.add('hidden'); };
+
+    // saying no is always allowed — no penalty, no noise
+    $('q-cancel').onclick = () => { currentQ = null; pendingMine = null; closeQuestion(); };
+    $('tame-cancel').onclick = () => { $('tame-modal').classList.add('hidden'); frozen = false; tameCd = 600; };
 
     // pause / end
     $('btn-pause').onclick = () => { paused = true; $('pause-modal').classList.remove('hidden'); };

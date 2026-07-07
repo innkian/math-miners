@@ -171,6 +171,17 @@ body.no-touch #touch-controls { display: none; }
 .q-ans.right { background: #4caf50; }
 .q-ans.wrong { background: #e05a47; }
 .q-streak { margin-top: 12px; font-size: 1rem; color: #667; min-height: 1.3em; }
+.q-target { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 6px; font-size: 1.05rem; color: #445; }
+.q-target canvas { border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,.25); }
+.q-cancel {
+  font-family: inherit; margin-top: 14px; font-size: 1rem; font-weight: 700;
+  padding: 10px 18px; border: 0; border-radius: 12px;
+  background: #90a0ab; color: #fff; cursor: pointer; box-shadow: 0 3px 0 rgba(0,0,0,.2);
+}
+.q-cancel:active { transform: translateY(2px); }
+/* keep the targeted block visible above the card */
+#question-modal { align-items: flex-end; }
+#question-modal .modal-card { margin-bottom: 120px; }
 
 /* build menu */
 .build-hint { color: #667; margin-bottom: 12px; }
