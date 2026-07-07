@@ -4,7 +4,11 @@ const Mobs = (() => {
   let mobs = [];
 
   const tileAt = (wd, px, py) => World.get(wd, Math.floor(px / TILE), Math.floor(py / TILE));
-  const solidAt = (wd, px, py) => World.isSolid(tileAt(wd, px, py));
+  // doors count as walls for mobs — the player walks through, Groaners can't
+  const solidAt = (wd, px, py) => {
+    const t = tileAt(wd, px, py);
+    return World.isSolid(t) || t === T.DOOR || t === T.DOORTOP;
+  };
 
   // axis-separated AABB vs tile collision
   function physics(wd, e, gravity) {

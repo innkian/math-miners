@@ -2,6 +2,9 @@
 const T = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOD: 4, LEAF: 5, SAND: 6,
   WATER: 7, GOLD: 8, BEDROCK: 9, PLANK: 10, BERRY: 11, CRYSTAL: 12, FLAG: 13,
+  // furniture & building extras (placed by players, refunded when removed)
+  GLASS: 14, DOOR: 15, DOORTOP: 16, TABLE: 17, CHAIR: 18, BED: 19,
+  COUCH: 20, LAMP: 21, TV: 22,
 };
 const TILE = 34; // px
 
@@ -16,8 +19,10 @@ const World = (() => {
     };
   }
 
-  const SOLID = new Set([T.GRASS, T.DIRT, T.STONE, T.SAND, T.GOLD, T.BEDROCK, T.PLANK, T.CRYSTAL]);
+  const SOLID = new Set([T.GRASS, T.DIRT, T.STONE, T.SAND, T.GOLD, T.BEDROCK, T.PLANK, T.CRYSTAL, T.GLASS]);
   const MINEABLE = new Set([T.GRASS, T.DIRT, T.STONE, T.WOOD, T.LEAF, T.SAND, T.GOLD, T.PLANK, T.BERRY, T.CRYSTAL]);
+  // player-placed decorations: tap to interact/remove (no maths question)
+  const FURNITURE = new Set([T.GLASS, T.DOOR, T.DOORTOP, T.TABLE, T.CHAIR, T.BED, T.COUCH, T.LAMP, T.TV]);
 
   function gen(cfg) {
     const w = cfg.w || 200, h = cfg.h || 64;
@@ -199,6 +204,7 @@ const World = (() => {
 
   function drawTile(ctx, tile, px, py, x, y, time) {
     if (tile === T.AIR) return;
+    if (FURNITURE.has(tile)) { drawFurniture(ctx, tile, px, py, x, time); return; }
     if (tile === T.FLAG) {
       ctx.fillStyle = '#6b4a2a';
       ctx.fillRect(px + TILE * 0.45, py - TILE * 0.6, TILE * 0.1, TILE * 1.6);
@@ -250,10 +256,81 @@ const World = (() => {
     ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
   }
 
+  function drawFurniture(ctx, tile, px, py, x, time) {
+    const S = TILE;
+    if (tile === T.GLASS) {
+      ctx.fillStyle = 'rgba(200,232,255,0.35)';
+      ctx.fillRect(px, py, S, S);
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 1, py + 1, S - 2, S - 2);
+      ctx.beginPath();
+      ctx.moveTo(px + S / 2, py); ctx.lineTo(px + S / 2, py + S);
+      ctx.moveTo(px, py + S / 2); ctx.lineTo(px + S, py + S / 2);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    } else if (tile === T.DOOR || tile === T.DOORTOP) {
+      ctx.fillStyle = '#8a5a2a';
+      ctx.fillRect(px + 5, py, S - 10, S);
+      ctx.fillStyle = '#6b4520';
+      ctx.fillRect(px + 9, tile === T.DOORTOP ? py + 6 : py + 4, S - 18, S - 12);
+      if (tile === T.DOOR) { // knob on the bottom half
+        ctx.fillStyle = '#ffd23f';
+        ctx.beginPath(); ctx.arc(px + S - 11, py + 12, 3, 0, 7); ctx.fill();
+      }
+    } else if (tile === T.TABLE) {
+      ctx.fillStyle = '#a8763e';
+      ctx.fillRect(px + 1, py + 8, S - 2, 6);
+      ctx.fillRect(px + 4, py + 14, 5, S - 14);
+      ctx.fillRect(px + S - 9, py + 14, 5, S - 14);
+    } else if (tile === T.CHAIR) {
+      ctx.fillStyle = '#a8763e';
+      ctx.fillRect(px + 6, py + 16, S - 12, 5);       // seat
+      ctx.fillRect(px + 6, py + 2, 5, 19);            // backrest
+      ctx.fillRect(px + 8, py + 21, 4, S - 21);       // legs
+      ctx.fillRect(px + S - 12, py + 21, 4, S - 21);
+    } else if (tile === T.BED) {
+      ctx.fillStyle = '#7a5230';
+      ctx.fillRect(px, py + 24, S, 8);
+      ctx.fillStyle = '#e05a47';                       // blanket
+      ctx.fillRect(px + 10, py + 14, S - 10, 12);
+      ctx.fillStyle = '#fff';                          // pillow
+      ctx.fillRect(px + 2, py + 14, 8, 8);
+    } else if (tile === T.COUCH) {
+      ctx.fillStyle = '#3f6bd8';
+      ctx.fillRect(px + 2, py + 14, S - 4, 12);        // seat
+      ctx.fillRect(px + 2, py + 2, 7, 24);             // backrest
+      ctx.fillRect(px + S - 8, py + 8, 6, 18);         // armrest
+      ctx.fillStyle = '#2c4ea8';
+      ctx.fillRect(px + 4, py + 26, S - 8, 6);
+    } else if (tile === T.LAMP) {
+      ctx.fillStyle = '#555';
+      ctx.fillRect(px + S / 2 - 2, py + 10, 4, S - 12);
+      ctx.fillRect(px + S / 2 - 8, py + S - 4, 16, 4);
+      ctx.fillStyle = '#ffe28a';                       // shade
+      ctx.beginPath();
+      ctx.moveTo(px + S / 2 - 9, py + 12); ctx.lineTo(px + S / 2 + 9, py + 12);
+      ctx.lineTo(px + S / 2 + 6, py + 2); ctx.lineTo(px + S / 2 - 6, py + 2);
+      ctx.fill();
+    } else if (tile === T.TV) {
+      ctx.fillStyle = '#222';
+      ctx.fillRect(px + 2, py + 4, S - 4, 22);         // frame
+      ctx.fillRect(px + S / 2 - 3, py + 26, 6, 4);     // stand
+      ctx.fillRect(px + S / 2 - 9, py + 30, 18, 3);
+      // flickering cartoon on screen
+      const f = Math.floor(time / 250) + x;
+      ctx.fillStyle = `hsl(${(f * 47) % 360}, 75%, 60%)`;
+      ctx.fillRect(px + 5, py + 7, S - 10, 16);
+      ctx.fillStyle = `hsl(${(f * 89 + 120) % 360}, 80%, 70%)`;
+      ctx.fillRect(px + 7 + (f % 3) * 5, py + 10, 8, 8);
+    }
+  }
+
   return {
     gen, drawTile,
     isSolid: tile => SOLID.has(tile),
     isMineable: tile => MINEABLE.has(tile),
+    isFurniture: tile => FURNITURE.has(tile),
     get: (wd, x, y) => (x < 0 || x >= wd.w || y < 0 || y >= wd.h) ? T.BEDROCK : wd.t[x + y * wd.w],
     set: (wd, x, y, v) => { if (x >= 0 && x < wd.w && y >= 0 && y < wd.h) wd.t[x + y * wd.w] = v; },
   };

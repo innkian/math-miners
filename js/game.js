@@ -8,6 +8,21 @@ const Game = (() => {
   const REACH = TILE * 3.2;
   const HOTBAR_TILES = [T.DIRT, T.STONE, T.PLANK, T.SAND];
 
+  // Build-menu catalogue. Costs are refunded when the item is removed.
+  // plank/sand come from mining trees/sand; gems come from correct answers.
+  const FURN_CATALOG = [
+    { id: 'door',   tile: T.DOOR,  icon: '🚪', name: 'Door',   cost: { plank: 2 }, hint: 'You fit through — Groaners don\'t!' },
+    { id: 'window', tile: T.GLASS, icon: '🪟', name: 'Window', cost: { sand: 1 },  hint: 'Sand turns into glass!' },
+    { id: 'table',  tile: T.TABLE, icon: '🪑', name: 'Table',  cost: { plank: 2 } },
+    { id: 'chair',  tile: T.CHAIR, icon: '💺', name: 'Chair',  cost: { plank: 1 } },
+    { id: 'bed',    tile: T.BED,   icon: '🛏️', name: 'Bed',    cost: { plank: 2 }, hint: 'Tap it at night to sleep!' },
+    { id: 'couch',  tile: T.COUCH, icon: '🛋️', name: 'Couch',  cost: { gems: 3 } },
+    { id: 'lamp',   tile: T.LAMP,  icon: '💡', name: 'Lamp',   cost: { gems: 2 }, hint: 'Glows at night' },
+    { id: 'tv',     tile: T.TV,    icon: '📺', name: 'TV',     cost: { gems: 4 } },
+    { id: 'car',    car: true,     icon: '🚗', name: 'Car',    cost: { gems: 10 }, hint: 'Tap it to drive!' },
+  ];
+  const CAR_COLORS = ['#e83030', '#2196f3', '#ffb300', '#9c5fd4', '#4caf50'];
+
   // ---------- state ----------
   let wd = null;
   let mode = null;            // 'mission' | 'free' | 'mp'
@@ -25,6 +40,8 @@ const Game = (() => {
   let tameCd = 0, tameWolfRef = null;
   let spawnTimer = 0, saveTimer = 0;
   let particles = [];
+  let furnSel = null;         // armed catalogue item, placed on next tap
+  let cars = [], driving = null;
   let toastTimer = null;
   const keys = {};
 
@@ -131,6 +148,8 @@ const Game = (() => {
     frozen = false; paused = false; ended = false;
     noise = null; streak = 0; guardStreak = 0; tameCd = 0;
     particles = [];
+    furnSel = null; cars = []; driving = null;
+    $('build-modal').classList.add('hidden');
     Mobs.clear();
     MathGen.resetSession();
     $('pause-modal').classList.add('hidden');
@@ -199,14 +218,17 @@ const Game = (() => {
     survival = !creative;
     const p = Profiles.current;
     let seed = Math.floor(Math.random() * 2147483647);
-    let savedTiles = null;
+    let savedTiles = null, savedCars = [];
     if (creative) {
       const saved = loadCreativeWorld(p.id);
-      if (saved) { seed = saved.seed; savedTiles = saved.tiles; }
+      if (saved) { seed = saved.seed; savedTiles = saved.tiles; savedCars = saved.cars; }
     }
     wd = World.gen({ seed, w: 200, ponds: 3, gold: 3 });
     if (savedTiles && savedTiles.length === wd.t.length) wd.t.set(savedTiles);
     baseReset();
+    for (const c of savedCars) {
+      cars.push({ x: c.x, y: c.y, w: 62, h: 26, vx: 0, vy: 0, dir: 1, roll: 0, onGround: false, color: c.color });
+    }
     timeOfDay = 0.05;
     makePlayer();
     spawnPets();
@@ -246,7 +268,8 @@ const Game = (() => {
     try {
       let bin = '';
       for (let i = 0; i < wd.t.length; i += 4096) bin += String.fromCharCode(...wd.t.subarray(i, i + 4096));
-      localStorage.setItem('mathminers_world_' + Profiles.current.id, JSON.stringify({ seed: wd.seed, b64: btoa(bin) }));
+      const carSaves = cars.map(c => ({ x: Math.round(c.x), y: Math.round(c.y), color: c.color }));
+      localStorage.setItem('mathminers_world_' + Profiles.current.id, JSON.stringify({ seed: wd.seed, b64: btoa(bin), cars: carSaves }));
     } catch (e) {}
   }
   function loadCreativeWorld(pid) {
@@ -257,7 +280,7 @@ const Game = (() => {
       const bin = atob(o.b64);
       const tiles = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) tiles[i] = bin.charCodeAt(i);
-      return { seed: o.seed, tiles };
+      return { seed: o.seed, tiles, cars: o.cars || [] };
     } catch (e) { return null; }
   }
 
@@ -428,10 +451,186 @@ const Game = (() => {
     const wx = cx + cam.x, wy = cy + cam.y;
     const tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
     const pcx = player.x + player.w / 2, pcy = player.y + player.h / 2;
+
+    // tap a car: hop in (or out, if it's the one you're driving)
+    const carHit = cars.find(c => wx >= c.x - 8 && wx <= c.x + c.w + 8 && wy >= c.y - 14 && wy <= c.y + c.h + 8);
+    if (carHit) {
+      if (driving === carHit) { exitCar(); return; }
+      if (!driving && Math.hypot(wx - pcx, wy - pcy) < REACH * 1.5) { enterCar(carHit); return; }
+    }
+    if (driving) return; // hands on the wheel!
+
     if (Math.hypot(wx - pcx, wy - pcy) > REACH) return;
     const tile = World.get(wd, tx, ty);
-    if (World.isMineable(tile)) askMine(tx, ty);
-    else if (tile === T.AIR || tile === T.WATER) placeBlock(tx, ty);
+    if (World.isFurniture(tile)) interactFurniture(tx, ty, tile);
+    else if (World.isMineable(tile)) askMine(tx, ty);
+    else if (tile === T.AIR || tile === T.WATER) {
+      if (furnSel) placeFurniture(tx, ty);
+      else placeBlock(tx, ty);
+    }
+  }
+
+  // ---- furniture place / interact ----
+  function placeFurniture(tx, ty) {
+    const item = furnSel;
+    if (!canAfford(item.cost)) { toast(`Not enough! You need ${costText(item.cost)}.`); furnSel = null; renderHotbar(); return; }
+    const rect = { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
+    const hits = e => rect.x < e.x + e.w && rect.x + rect.w > e.x && rect.y < e.y + e.h && rect.y + rect.h > e.y;
+    if (hits(player) || Mobs.list.some(hits)) return;
+
+    if (item.car) {
+      payCost(item.cost);
+      cars.push({
+        x: tx * TILE - 14, y: ty * TILE, w: 62, h: 26, vx: 0, vy: 0, dir: 1, roll: 0, onGround: false,
+        color: CAR_COLORS[cars.length % CAR_COLORS.length],
+      });
+      Sfx.place();
+      toast('🚗 Beep beep! Tap the car to drive it!');
+      return;
+    }
+    if (item.tile === T.DOOR) {
+      // doors are two tiles tall so the miner fits through the gap
+      if (World.get(wd, tx, ty - 1) !== T.AIR) { toast('A door needs space above it!'); return; }
+      payCost(item.cost);
+      setTile(tx, ty, T.DOOR);
+      setTile(tx, ty - 1, T.DOORTOP);
+    } else {
+      payCost(item.cost);
+      setTile(tx, ty, item.tile);
+    }
+    Sfx.place();
+  }
+
+  function setTile(tx, ty, v) {
+    World.set(wd, tx, ty, v);
+    if (MP.state.active) MP.sendEdit(tx + ty * wd.w, v);
+  }
+
+  function interactFurniture(tx, ty, tile) {
+    // bed at night = sleep until morning
+    if (tile === T.BED && timeOfDay > 2 / 3) {
+      timeOfDay = 0.9999; // dawn arrives next frame; Groaners poof there
+      toast('💤 Zzz… good night!');
+      return;
+    }
+    // otherwise tap = pick it back up (full refund, no question — it's yours)
+    const pair = tile === T.DOORTOP ? { tx, ty: ty + 1 } : (tile === T.DOOR ? { tx, ty: ty - 1 } : null);
+    const item = FURN_CATALOG.find(f => f.tile === tile || (pair && (f.tile === T.DOOR)));
+    setTile(tx, ty, T.AIR);
+    if (pair) setTile(pair.tx, pair.ty, T.AIR);
+    if (item) refundCost(item.cost);
+    puff(tx * TILE + TILE / 2, ty * TILE + TILE / 2, '#c0a060', 8);
+    Sfx.breakBlock();
+    if (item) toast(`${item.icon} ${item.name} picked up${survival ? ' — you got your stuff back' : ''}!`);
+  }
+
+  // ---- cars ----
+  function enterCar(car) {
+    driving = car;
+    Sfx.jump();
+    toast('🚗 Vroom! Arrows drive, jump button hops. Tap the car to get out.');
+  }
+  function exitCar() {
+    const car = driving;
+    driving = null;
+    player.x = car.x + car.w / 2 - player.w / 2;
+    player.y = car.y - player.h - 2;
+    player.vy = 0;
+  }
+
+  function updateCars() {
+    for (const car of cars) {
+      const drive = driving === car;
+      if (drive) {
+        const left = keys.ArrowLeft || keys.a || touch.left;
+        const right = keys.ArrowRight || keys.d || touch.right;
+        const jump = keys.ArrowUp || keys.w || keys[' '] || touch.jump;
+        if (left) { car.vx = -6; car.dir = -1; }
+        else if (right) { car.vx = 6; car.dir = 1; }
+        else car.vx *= 0.82;
+        if (jump && car.onGround) { car.vy = -7.5; Sfx.jump(); }
+      } else car.vx *= 0.8;
+
+      const inWater = tileAtPx(car.x + car.w / 2, car.y + car.h / 2) === T.WATER;
+      if (inWater) { car.vx *= 0.6; car.vy = Math.min(car.vy + 0.12, 1.4); }
+      else car.vy = Math.min(car.vy + 0.55, 11);
+
+      // collide with tiles (same scheme as the player, wider box)
+      car.x += car.vx;
+      if (car.vx > 0 && (solidAtPx(car.x + car.w, car.y + 4) || solidAtPx(car.x + car.w, car.y + car.h - 4))) {
+        car.x = Math.floor((car.x + car.w) / TILE) * TILE - car.w - 0.01;
+        car.vx = 0;
+      } else if (car.vx < 0 && (solidAtPx(car.x, car.y + 4) || solidAtPx(car.x, car.y + car.h - 4))) {
+        car.x = (Math.floor(car.x / TILE) + 1) * TILE + 0.01;
+        car.vx = 0;
+      }
+      car.x = Math.max(0, Math.min(wd.w * TILE - car.w, car.x));
+      car.y += car.vy;
+      car.onGround = false;
+      if (car.vy > 0) {
+        if (solidAtPx(car.x + 6, car.y + car.h) || solidAtPx(car.x + car.w - 6, car.y + car.h)) {
+          car.y = Math.floor((car.y + car.h) / TILE) * TILE - car.h - 0.01;
+          car.vy = 0;
+          car.onGround = true;
+        }
+      } else if (car.vy < 0) {
+        if (solidAtPx(car.x + 6, car.y) || solidAtPx(car.x + car.w - 6, car.y)) {
+          car.y = (Math.floor(car.y / TILE) + 1) * TILE + 0.01;
+          car.vy = 0;
+        }
+      }
+      car.roll += car.vx / 9;
+
+      if (drive) {
+        // the miner rides along (camera + multiplayer follow the player)
+        player.x = car.x + car.w / 2 - player.w / 2;
+        player.y = car.y + car.h - player.h;
+        player.dir = car.dir;
+        player.vx = car.vx;
+        // squash Groaners!
+        for (const m of Mobs.list) {
+          if ((m.type === 'groaner' || m.type === 'soggy') && !m.dead &&
+              car.x < m.x + m.w && car.x + car.w > m.x && car.y < m.y + m.h && car.y + car.h > m.y) {
+            m.dead = true;
+            gems++;
+            Sfx.gem();
+            puff(m.x + m.w / 2, m.y + m.h / 2, '#4a9a3a', 10);
+            toast('🚗💥 Squashed a Groaner! +1 gem');
+          }
+        }
+      }
+    }
+  }
+
+  function drawCar(car, now) {
+    const x = car.x - cam.x, y = car.y - cam.y;
+    if (x < -120 || x > cam.vw + 120) return;
+    const night = timeOfDay > 2 / 3;
+    if (night && driving === car) { // headlight beam
+      ctx.fillStyle = 'rgba(255,240,160,0.28)';
+      ctx.beginPath();
+      const fx = car.dir > 0 ? x + car.w : x;
+      ctx.moveTo(fx, y + 10);
+      ctx.lineTo(fx + car.dir * 150, y - 16);
+      ctx.lineTo(fx + car.dir * 150, y + 34);
+      ctx.fill();
+    }
+    ctx.fillStyle = car.color;
+    ctx.fillRect(x, y + 6, car.w, 14);                       // body
+    ctx.fillRect(x + 14, y - 6, car.w - 28, 14);             // roof
+    ctx.fillStyle = 'rgba(200,235,255,0.9)';                 // window
+    ctx.fillRect(x + 17, y - 3, car.w - 34, 9);
+    ctx.fillStyle = '#ffe28a';                               // headlight
+    ctx.fillRect(car.dir > 0 ? x + car.w - 4 : x, y + 8, 4, 5);
+    for (const wx of [x + 13, x + car.w - 13]) {             // wheels
+      ctx.fillStyle = '#222';
+      ctx.beginPath(); ctx.arc(wx, y + car.h - 2, 8, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#888';
+      ctx.beginPath();
+      ctx.moveTo(wx - Math.cos(car.roll) * 6, y + car.h - 2 - Math.sin(car.roll) * 6);
+      ctx.lineTo(wx + Math.cos(car.roll) * 6, y + car.h - 2 + Math.sin(car.roll) * 6);
+      ctx.stroke();
+    }
   }
 
   // ========== HOTBAR / HUD ==========
@@ -441,12 +640,74 @@ const Game = (() => {
     const colors = { [T.DIRT]: '#8a5a32', [T.STONE]: '#8d8d95', [T.PLANK]: '#c09050', [T.SAND]: '#e0d08a' };
     HOTBAR_TILES.forEach((t, i) => {
       const slot = document.createElement('div');
-      slot.className = 'hot-slot' + (i === hotbarSel ? ' sel' : '');
+      slot.className = 'hot-slot' + (i === hotbarSel && !furnSel ? ' sel' : '');
       const cnt = survival ? (inventory[t] || 0) : '∞';
       slot.innerHTML = `<div class="swatch" style="background:${colors[t]}"></div><span class="cnt">${cnt}</span>`;
-      slot.onclick = () => { hotbarSel = i; renderHotbar(); };
+      slot.onclick = () => { hotbarSel = i; furnSel = null; renderHotbar(); };
       bar.appendChild(slot);
     });
+    // build-menu slot: shows the armed furniture item, or 🛋️
+    const build = document.createElement('div');
+    build.className = 'hot-slot' + (furnSel ? ' sel' : '');
+    build.innerHTML = `<span class="pick-icon">${furnSel ? furnSel.icon : '🛋️'}</span>`;
+    build.onclick = openBuildMenu;
+    bar.appendChild(build);
+  }
+
+  // ---- build menu ----
+  function costText(c) {
+    const bits = [];
+    if (c.plank) bits.push(`${c.plank} 🟫 plank`);
+    if (c.sand) bits.push(`${c.sand} 🟨 sand`);
+    if (c.gems) bits.push(`${c.gems} 💎`);
+    return survival ? bits.join(' + ') : 'free!';
+  }
+  function canAfford(c) {
+    if (!survival) return true;
+    if (c.plank && (inventory[T.PLANK] || 0) < c.plank) return false;
+    if (c.sand && (inventory[T.SAND] || 0) < c.sand) return false;
+    if (c.gems && gems + Profiles.current.gems < c.gems) return false;
+    return true;
+  }
+  function payCost(c) {
+    if (!survival) return;
+    if (c.plank) inventory[T.PLANK] -= c.plank;
+    if (c.sand) inventory[T.SAND] -= c.sand;
+    if (c.gems) gems -= c.gems; // may dip into profile gems, settled on save
+    renderHotbar();
+    updateHud();
+  }
+  function refundCost(c) {
+    if (!survival) return;
+    if (c.plank) inventory[T.PLANK] = (inventory[T.PLANK] || 0) + c.plank;
+    if (c.sand) inventory[T.SAND] = (inventory[T.SAND] || 0) + c.sand;
+    if (c.gems) gems += c.gems;
+    renderHotbar();
+    updateHud();
+  }
+
+  function openBuildMenu() {
+    if (ended) return;
+    paused = true;
+    const grid = $('build-grid');
+    grid.innerHTML = '';
+    for (const item of FURN_CATALOG) {
+      const el = document.createElement('div');
+      el.className = 'build-item' + (furnSel === item ? ' sel' : '') + (canAfford(item.cost) ? '' : ' cant');
+      el.innerHTML = `<div class="build-icon">${item.icon}</div>
+        <div class="build-name">${item.name}</div>
+        <div class="build-cost">${costText(item.cost)}</div>`;
+      el.onclick = () => {
+        if (!canAfford(item.cost)) { toast(`Not enough! You need ${costText(item.cost)}.`); return; }
+        furnSel = item;
+        paused = false;
+        $('build-modal').classList.add('hidden');
+        renderHotbar();
+        toast(`${item.icon} Tap the ground to put your ${item.name.toLowerCase()} down!${item.hint ? ' ' + item.hint : ''}`, 3200);
+      };
+      grid.appendChild(el);
+    }
+    $('build-modal').classList.remove('hidden');
   }
 
   function missionState() {
@@ -462,7 +723,8 @@ const Game = (() => {
 
   function updateHud() {
     $('hud-hearts').textContent = survival ? '❤️'.repeat(hearts) + '🖤'.repeat(Math.max(0, 3 - hearts)) : '🎨';
-    $('hud-gems').textContent = `💎 ${gems}`;
+    const wallet = Math.max(0, (Profiles.current ? Profiles.current.gems : 0) + gems);
+    $('hud-gems').textContent = `💎 ${wallet}`;
     $('hud-gold').textContent = `🟨 ${goldFound}/${wd ? wd.goldTotal : 3}`;
     const night = timeOfDay > 2 / 3;
     let goal = missionDef ? missionDef.goalText(missionState()) : (night ? '🌙 Night…' : '☀️ Day');
@@ -477,7 +739,7 @@ const Game = (() => {
 
   // ========== PLAYER ==========
   function hurt(dmg) {
-    if (!survival || invuln > 0 || ended) return;
+    if (!survival || invuln > 0 || ended || driving) return; // safe inside a car
     hearts -= dmg;
     heartsLost = true;
     invuln = 90;
@@ -619,7 +881,9 @@ const Game = (() => {
     frame++;
 
     if (!paused && !frozen && !ended) {
-      updatePlayer();
+      if (!driving) updatePlayer();
+      else if (invuln > 0) invuln--;
+      updateCars();
       updateDayNight();
       Mobs.update({
         wd, player, noise, time: now,
@@ -655,7 +919,7 @@ const Game = (() => {
     const starsEarned = Missions.stars(g);
     const p = Profiles.current;
     p.stars[missionDef.id] = Math.max(p.stars[missionDef.id] || 0, starsEarned);
-    p.gems += gems;
+    p.gems = Math.max(0, p.gems + gems); // session gems can be negative after big purchases
     Profiles.save();
     const rep = MathGen.report();
     setTimeout(() => {
@@ -676,7 +940,7 @@ const Game = (() => {
   function quitToHome() {
     saveCreativeWorld();
     const p = Profiles.current;
-    if (!ended && p) { p.gems += gems; Profiles.save(); }
+    if (!ended && p) { p.gems = Math.max(0, p.gems + gems); Profiles.save(); }
     MP.leave();
     Mobs.clear();
     running = false;
@@ -763,8 +1027,11 @@ const Game = (() => {
       ctx.fillText(pet.petName, pet.x - cam.x + 4, pet.y - cam.y - 8);
     }
 
-    // player (blinks while invulnerable)
-    if (invuln % 10 < 6) {
+    // cars (behind the player)
+    for (const car of cars) drawCar(car, now);
+
+    // player (blinks while invulnerable; hidden while driving)
+    if (!driving && invuln % 10 < 6) {
       drawMiner(player.x - cam.x, player.y - cam.y, player.dir, player.vx !== 0, Profiles.skinOf(Profiles.current), now);
     }
 
@@ -784,6 +1051,21 @@ const Game = (() => {
       g2.addColorStop(1, 'rgba(4,6,18,0.72)');
       ctx.fillStyle = g2;
       ctx.fillRect(0, 0, cam.vw, cam.vh);
+      // lamps and TVs shine through the dark
+      ctx.globalCompositeOperation = 'lighter';
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const tl = World.get(wd, x, y);
+          if (tl !== T.LAMP && tl !== T.TV) continue;
+          const lx = x * TILE + TILE / 2 - cam.x, ly = y * TILE + TILE / 3 - cam.y;
+          const glow = ctx.createRadialGradient(lx, ly, 4, lx, ly, tl === T.LAMP ? 130 : 80);
+          glow.addColorStop(0, tl === T.LAMP ? 'rgba(255,220,120,0.55)' : 'rgba(140,190,255,0.4)');
+          glow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(lx - 130, ly - 130, 260, 260);
+        }
+      }
+      ctx.globalCompositeOperation = 'source-over';
     }
   }
 
@@ -899,6 +1181,9 @@ const Game = (() => {
           : '😢 Could not connect. Try again?';
       }
     };
+
+    // build menu
+    $('btn-build-close').onclick = () => { paused = false; $('build-modal').classList.add('hidden'); };
 
     // pause / end
     $('btn-pause').onclick = () => { paused = true; $('pause-modal').classList.remove('hidden'); };

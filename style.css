@@ -172,6 +172,21 @@ body.no-touch #touch-controls { display: none; }
 .q-ans.wrong { background: #e05a47; }
 .q-streak { margin-top: 12px; font-size: 1rem; color: #667; min-height: 1.3em; }
 
+/* build menu */
+.build-hint { color: #667; margin-bottom: 12px; }
+.build-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+.build-item {
+  background: #f2f6fa; border: 3px solid transparent; border-radius: 12px;
+  padding: 8px 4px; cursor: pointer; text-align: center;
+  box-shadow: 0 3px 0 rgba(0,0,0,.12);
+}
+.build-item:active { transform: translateY(2px); }
+.build-item.sel { border-color: #ff9800; background: #fff3d6; }
+.build-item.cant { opacity: .4; }
+.build-icon { font-size: 1.7rem; }
+.build-name { font-weight: 700; font-size: .8rem; }
+.build-cost { font-size: .75rem; color: #667; }
+
 /* mission end */
 .end-stars { font-size: 3.2rem; letter-spacing: 8px; margin: 14px 0; color: #ffb300; text-shadow: 2px 2px 0 rgba(0,0,0,.15); }
 .end-report { background: rgba(255,255,255,.85); border-radius: 14px; padding: 16px; max-width: 420px; margin: 0 auto 10px; font-size: 1rem; text-align: left; }
