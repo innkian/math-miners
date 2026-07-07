@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-fullscreen">
+<title>Math Miners</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== TITLE / PROFILE SELECT ===== -->
+<div id="screen-title" class="screen active">
+  <h1 class="game-title">⛏️ Math Miners</h1>
+  <p class="tagline">Mine blocks. Solve maths. Survive the night!</p>
+  <div id="profile-list" class="profile-list"></div>
+  <button id="btn-new-profile" class="big-btn green">+ New Miner</button>
+</div>
+
+<!-- ===== CREATE PROFILE ===== -->
+<div id="screen-create" class="screen">
+  <h2>New Miner</h2>
+  <label class="form-label">Your name</label>
+  <input id="create-name" type="text" maxlength="12" placeholder="Type your name" autocomplete="off">
+  <label class="form-label">How old are you?</label>
+  <div id="create-ages" class="pick-row"></div>
+  <label class="form-label">Pick your look</label>
+  <div id="create-skins" class="pick-row"></div>
+  <div class="btn-row">
+    <button id="btn-create-back" class="big-btn grey">Back</button>
+    <button id="btn-create-go" class="big-btn green">Let's Mine!</button>
+  </div>
+</div>
+
+<!-- ===== HOME (mission map) ===== -->
+<div id="screen-home" class="screen">
+  <div class="home-top">
+    <div id="home-who" class="home-who"></div>
+    <div id="home-gems" class="home-gems"></div>
+    <button id="btn-switch" class="small-btn">Switch Miner</button>
+  </div>
+  <h2 class="section-title">🗺️ Quests</h2>
+  <div id="mission-map" class="mission-map"></div>
+  <h2 class="section-title">🌍 Free Play</h2>
+  <div class="btn-row wrap">
+    <button id="btn-free-survival" class="big-btn red">⚔️ Survival<br><small>3 hearts · watch out at night!</small></button>
+    <button id="btn-free-creative" class="big-btn blue">🎨 Creative<br><small>Build anything · no danger</small></button>
+  </div>
+  <h2 class="section-title">👫 Play Together</h2>
+  <div class="btn-row wrap">
+    <button id="btn-mp-host" class="big-btn purple">🏠 Make a World</button>
+    <button id="btn-mp-join" class="big-btn purple">🚪 Join a Friend</button>
+  </div>
+  <div id="home-pets" class="home-pets"></div>
+</div>
+
+<!-- ===== MULTIPLAYER LOBBY ===== -->
+<div id="screen-mp" class="screen">
+  <h2 id="mp-title">Play Together</h2>
+  <div id="mp-host-box" class="mp-box hidden">
+    <p>Tell your friend this secret code:</p>
+    <div id="mp-code" class="mp-code">----</div>
+    <p id="mp-wait" class="mp-wait">Waiting for a friend to join…</p>
+    <div class="pick-row">
+      <button id="mp-host-survival" class="big-btn red small">⚔️ Survival</button>
+      <button id="mp-host-creative" class="big-btn blue small">🎨 Creative</button>
+    </div>
+  </div>
+  <div id="mp-join-box" class="mp-box hidden">
+    <p>Type your friend's secret code:</p>
+    <input id="mp-join-code" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD">
+    <button id="mp-join-go" class="big-btn green">Join World</button>
+    <p id="mp-join-msg" class="mp-wait"></p>
+  </div>
+  <button id="btn-mp-back" class="big-btn grey">Back</button>
+</div>
+
+<!-- ===== GAME ===== -->
+<div id="screen-game" class="screen">
+  <canvas id="game-canvas"></canvas>
+
+  <div id="hud">
+    <div id="hud-hearts"></div>
+    <div id="hud-breath" class="hidden"></div>
+    <div id="hud-info">
+      <span id="hud-gems">💎 0</span>
+      <span id="hud-gold">🟨 0/3</span>
+      <span id="hud-goal"></span>
+    </div>
+    <button id="btn-pause" class="hud-btn">⏸️</button>
+  </div>
+
+  <div id="hotbar"></div>
+
+  <div id="touch-controls">
+    <div class="tc-left">
+      <button id="tc-left" class="tc-btn">◀</button>
+      <button id="tc-right" class="tc-btn">▶</button>
+    </div>
+    <div class="tc-right">
+      <button id="tc-jump" class="tc-btn big">⬆</button>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <!-- question modal -->
+  <div id="question-modal" class="modal hidden">
+    <div class="modal-card">
+      <div id="q-mob-warn" class="q-warn hidden">🧟 They heard that! Quick!</div>
+      <div id="q-text" class="q-text">3 + 4 = ?</div>
+      <div id="q-answers" class="q-answers"></div>
+      <div id="q-streak" class="q-streak"></div>
+    </div>
+  </div>
+
+  <!-- tame modal -->
+  <div id="tame-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="q-text">🐺 The wolf wants a maths treat!</div>
+      <div id="tame-q" class="q-text small"></div>
+      <div id="tame-answers" class="q-answers"></div>
+    </div>
+  </div>
+
+  <!-- pause -->
+  <div id="pause-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Paused</h2>
+      <button id="btn-resume" class="big-btn green">Keep Playing</button>
+      <button id="btn-quit" class="big-btn grey">Back to Map</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== MISSION END ===== -->
+<div id="screen-end" class="screen">
+  <h2 id="end-title">Quest Complete!</h2>
+  <div id="end-stars" class="end-stars"></div>
+  <div id="end-report" class="end-report"></div>
+  <div class="btn-row">
+    <button id="btn-end-retry" class="big-btn blue">Try Again</button>
+    <button id="btn-end-home" class="big-btn green">Quest Map</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/math.js"></script>
+<script src="js/profiles.js"></script>
+<script src="js/world.js"></script>
+<script src="js/mobs.js"></script>
+<script src="js/missions.js"></script>
+<script src="js/multiplayer.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
